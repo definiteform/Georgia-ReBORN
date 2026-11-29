@@ -1168,6 +1168,227 @@ function MakeHttpRequest(type, url, successCB) {
 
 
 /**
+ * Checks if a character is configured to never start a jump search.
+ * Used for keys that are bound to foobar keyboard shortcuts (e.g. L => Album List),
+ * because those keystrokes are still delivered to the panel as characters.
+ * @global
+ * @param {string} char - The typed character.
+ * @returns {boolean} True if the character should be ignored by the jump search.
+ */
+function JumpSearchKeyIgnored(char) {
+	const ignored = String(grSet.jumpSearchIgnoredKeys || '').toLowerCase();
+	return !!char && char.trim() !== '' && ignored.includes(char.toLowerCase());
+}
+
+
+/**
+ * Discogs title format fields, written by foo_discogger with fallbacks to common alternatives.
+ * @global
+ * @type {{[key: string]: string}}
+ */
+const DiscogsTF = {
+	releaseId: '$if3(%discogs_release_id%,%discogs release id%,%discogs_releaseid%,)',
+	masterId:  '$if3(%discogs_master_release_id%,%discogs_master_id%,%discogs master release id%,)',
+	artistId:  '$if2(%discogs_artist_id%,%discogs artist id%)',
+	labelId:   '$if2(%discogs_label_id%,%discogs label id%)',
+	artist:    '$if3(%album artist%,%artist%,)',
+	album:     '[%album%]',
+	label:     '$if3(%discogs_label%,%label%,%publisher%,)',
+	catalog:   '$if3(%discogs_catalog%,%catalognumber%,%catalog%,)',
+	country:   '[%discogs_country%]',
+	format:    '[%discogs_format%]',
+	released:  '$if2(%discogs_released%,%date%)',
+	rating:    '[%discogs_rating%]',
+	votes:     '[%discogs_votes%]',
+	style:     '[%style%]',
+	genre:     '[%genre%]'
+};
+
+
+/**
+ * Gets the first value of a Discogs field, multi-value fields are split on "," and ";".
+ * @global
+ * @param {string} field - The key of the `DiscogsTF` field.
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ * @returns {string} The first value or an empty string.
+ */
+function DiscogsGetValue(field, metadb) {
+	if (!metadb || !DiscogsTF[field]) return '';
+	return $(DiscogsTF[field], metadb).split(/[;,]\s*/)[0].trim();
+}
+
+
+/**
+ * Gets the numeric Discogs id of a release, master release, artist or label.
+ * @global
+ * @param {'release'|'master'|'artist'|'label'} type - The Discogs entity type.
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ * @returns {string} The id or an empty string when the track is not tagged with it.
+ */
+function DiscogsGetId(type, metadb) {
+	const id = DiscogsGetValue(`${type}Id`, metadb).replace(/^[a-z]+/i, ''); // Strip "r", "m", "a", "l" prefixes
+	return /^\d+$/.test(id) && id !== '0' ? id : '';
+}
+
+
+/**
+ * Checks if a track has been tagged by foo_discogger (has a Discogs release id).
+ * @global
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ * @returns {boolean} True if the track has a Discogs release id.
+ */
+function DiscogsHasRelease(metadb) {
+	return !!DiscogsGetId('release', metadb);
+}
+
+
+/**
+ * Builds a Discogs search URL.
+ * @global
+ * @param {{[key: string]: string}} params - The search parameters, empty values are skipped.
+ * @returns {string} The Discogs search URL.
+ */
+function DiscogsSearchUrl(params) {
+	const query = Object.entries(params)
+		.filter(([, value]) => value)
+		.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+		.join('&');
+	return `https://www.discogs.com/search/?${query}`;
+}
+
+
+/**
+ * Gets the Discogs URL for a track. Uses the foo_discogger ids for direct links and falls back to a Discogs search.
+ * @global
+ * @param {'release'|'master'|'artist'|'label'|'catalog'|'style'|'genre'|'year'} type - The Discogs page type.
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ * @returns {string} The Discogs URL or an empty string if there is nothing to search for.
+ */
+function DiscogsUrl(type, metadb) {
+	if (!metadb) return '';
+
+	const id = ['release', 'master', 'artist', 'label'].includes(type) ? DiscogsGetId(type, metadb) : '';
+	if (id) return `https://www.discogs.com/${type}/${id}`;
+
+	const artist = DiscogsGetValue('artist', metadb);
+	const album = $(DiscogsTF.album, metadb);
+
+	switch (type) {
+		case 'release': {
+			const catalog = DiscogsGetValue('catalog', metadb);
+			return catalog ? DiscogsSearchUrl({ catno: catalog, artist, type: 'release' }) : DiscogsSearchUrl({ q: `${artist} ${album}`.trim(), type: 'release' });
+		}
+		case 'master':  return DiscogsSearchUrl({ q: `${artist} ${album}`.trim(), type: 'master' });
+		case 'artist':  return artist ? DiscogsSearchUrl({ q: artist, type: 'artist' }) : '';
+		case 'label': {
+			const label = DiscogsGetValue('label', metadb);
+			return label ? DiscogsSearchUrl({ q: label, type: 'label' }) : '';
+		}
+		case 'catalog': {
+			const catalog = DiscogsGetValue('catalog', metadb);
+			return catalog ? DiscogsSearchUrl({ catno: catalog, type: 'release' }) : '';
+		}
+		case 'style': {
+			const style = DiscogsGetValue('style', metadb);
+			return style ? DiscogsSearchUrl({ style_exact: style, type: 'master' }) : '';
+		}
+		case 'genre': {
+			const genre = DiscogsGetValue('genre', metadb);
+			return genre ? DiscogsSearchUrl({ genre_exact: genre, type: 'master' }) : '';
+		}
+		case 'year': {
+			const year = $(`$year(${DiscogsTF.released})`, metadb);
+			return year && year !== '?' ? DiscogsSearchUrl({ year, type: 'master' }) : '';
+		}
+		default: return '';
+	}
+}
+
+
+/**
+ * Opens a Discogs page for a track in the default browser.
+ * @global
+ * @param {'release'|'master'|'artist'|'label'|'catalog'|'style'|'genre'|'year'} type - The Discogs page type.
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ * @returns {boolean} True if a page was opened.
+ */
+function DiscogsOpen(type, metadb) {
+	const url = DiscogsUrl(type, metadb);
+	if (!url) {
+		console.log(`Georgia-ReBORN: Discogs => not enough metadata to open the ${type} page`);
+		return false;
+	}
+	RunCmd(url);
+	return true;
+}
+
+
+/**
+ * Opens a Discogs search for a clicked hyperlink text (playlist header, lower bar).
+ * @global
+ * @param {string} type - The hyperlink type: 'artist', 'album', 'label', 'genre', 'date' or a tag name.
+ * @param {string} text - The hyperlink text.
+ */
+function DiscogsOpenHyperlinkSearch(type, text) {
+	const value = String(text || '').trim();
+	if (!value) return;
+
+	const params = {
+		artist: { q: value, type: 'artist' },
+		album:  { q: value, type: 'master' },
+		label:  { q: value, type: 'label' },
+		genre:  { genre_exact: value, type: 'master' },
+		style:  { style_exact: value, type: 'master' },
+		date:   { year: value.slice(0, 4), type: 'master' }
+	};
+
+	RunCmd(DiscogsSearchUrl(params[type] || { q: value }));
+}
+
+
+/**
+ * Appends a "Discogs" submenu to a context menu with direct links to the Discogs release, master release,
+ * artist and label pages. Direct links are used when the track was tagged by foo_discogger,
+ * otherwise a Discogs search is opened.
+ * @global
+ * @param {ContextMenu} parentMenu - The parent context menu.
+ * @param {FbMetadbHandle} metadb - The metadb of the track.
+ */
+function DiscogsAppendContextMenu(parentMenu, metadb) {
+	if (!metadb || typeof ContextMenu === 'undefined') return;
+
+	const menu = new ContextMenu('Discogs');
+	parentMenu.append(menu);
+
+	const tagged = (type) => (DiscogsGetId(type, metadb) ? '' : ' (search)');
+	const artist = DiscogsGetValue('artist', metadb);
+	const label = DiscogsGetValue('label', metadb);
+	const catalog = DiscogsGetValue('catalog', metadb);
+	const styles = GetMetaValues('%style%', metadb);
+
+	menu.appendItem(`Release${tagged('release')}`, () => DiscogsOpen('release', metadb));
+	menu.appendItem(`Master release${tagged('master')}`, () => DiscogsOpen('master', metadb));
+	menu.appendItem(`Artist${artist ? `: ${artist}` : ''}${tagged('artist')}`, () => DiscogsOpen('artist', metadb), { is_grayed_out: !artist && !DiscogsGetId('artist', metadb) });
+	menu.appendItem(`Label${label ? `: ${label}` : ''}${tagged('label')}`, () => DiscogsOpen('label', metadb), { is_grayed_out: !label && !DiscogsGetId('label', metadb) });
+	menu.appendItem(`Catalog #${catalog ? `: ${catalog}` : ''}`, () => DiscogsOpen('catalog', metadb), { is_grayed_out: !catalog });
+
+	if (styles.length) {
+		const styleMenu = new ContextMenu('Styles');
+		menu.append(styleMenu);
+		for (const style of styles) {
+			styleMenu.appendItem(style, () => DiscogsOpenHyperlinkSearch('style', style));
+		}
+	}
+
+	menu.separator();
+
+	const releaseUrl = DiscogsUrl('release', metadb);
+	menu.appendItem('Copy release URL', () => utils.SetClipboardText(releaseUrl), { is_grayed_out: !DiscogsHasRelease(metadb) });
+	menu.appendItem('Copy release id', () => utils.SetClipboardText(DiscogsGetId('release', metadb)), { is_grayed_out: !DiscogsHasRelease(metadb) });
+}
+
+
+/**
  * Extracts the domain name from a given URL and formats it.
  * @global
  * @param {string} url - The URL from which to extract the domain name.
@@ -1205,8 +1426,9 @@ function WebsiteGenerateLinks(customWebsiteLinks) {
  * @param {string} [website] - The name of the website to open (optional if openAll is true).
  * @param {FbMetadbHandle} metadb - The metadata handle of the track.
  * @param {boolean} [openAll=false] - Whether to open all predefined websites.
+ * @param {'release'|'artist'} [discogsType='release'] - Which Discogs page to open when `website` is 'discogs'.
  */
-function WebsiteOpen(website, metadb, openAll = false) {
+function WebsiteOpen(website, metadb, openAll = false, discogsType = 'release') {
 	if (!metadb) return;
 
 	const metaInfo = metadb.GetFileInfo();
@@ -1214,6 +1436,12 @@ function WebsiteOpen(website, metadb, openAll = false) {
 		const index = metaInfo.MetaFind(metafield);
 		return index === -1 ? '' : metaInfo.MetaValue(index, 0);
 	};
+
+	// * Discogs uses the foo_discogger ids for direct links and its own search fallback
+	if (website === 'discogs' && !openAll) {
+		DiscogsOpen(discogsType === 'artist' ? 'artist' : 'release', metadb);
+		return;
+	}
 
 	const artist = getMetaValue('artist').replace(Regex.SpaceAll, '+').replace(/&/g, '%26');
 	const album = getMetaValue('album').replace(Regex.SpaceAll, '+');
@@ -1242,7 +1470,7 @@ function WebsiteOpen(website, metadb, openAll = false) {
 		youTube: `https://www.youtube.com/results?search_type=&search_query=${searchQuery}`,
 		lastfm: `https://www.last.fm/music/${searchQuery.replace('/', '%252F')}`,
 		allMusic: `https://www.allmusic.com/search/all/${searchQuery}`,
-		discogs: `https://www.discogs.com/search?q=${searchQuery}+${album}`,
+		discogs: DiscogsUrl('release', metadb) || `https://www.discogs.com/search?q=${searchQuery}+${album}`,
 		musicBrainz: `https://musicbrainz.org/taglookup/index?tag-lookup.artist=${searchQuery}&tag-lookup.release=${album}`,
 		bandcamp: `https://bandcamp.com/search?q=${searchQuery}&item_type`,
 		aoty: `https://www.albumoftheyear.org/search/?q=${searchQuery}+${album}`,

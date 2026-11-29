@@ -203,6 +203,10 @@ function on_char(code) {
 		grm.debug.callLog('Playlist => on_char');
 		const text = String.fromCharCode(code);
 
+		// * Keys bound to foobar keyboard shortcuts (e.g. L => Album List) also arrive here as characters.
+		// * Never let them start a jump search, otherwise a library match switches the theme to its own Library panel.
+		if (grm.jSearch.jSearch === '' && JumpSearchKeyIgnored(text)) return;
+
 		if (!grSet.jumpSearchDisabled && !(grm.jSearch.jSearch === '' && text === ' ')) {
 			grm.jSearch.on_char(code);
 

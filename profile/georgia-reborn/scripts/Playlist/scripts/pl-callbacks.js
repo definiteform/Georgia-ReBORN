@@ -492,7 +492,8 @@ class PlaylistCallbacks {
 		pl.playlist.last_pressed_coord.y = y;
 
 		if (item) {
-			if ((!grSet.hyperlinksCtrlClick || ctrl_pressed) && item instanceof PlaylistHeader) {
+			// * Alt+click on a header hyperlink always opens it on Discogs, see Hyperlink.click()
+			if ((!grSet.hyperlinksCtrlClick || ctrl_pressed || utils.IsKeyPressed(VKey.MENU)) && item instanceof PlaylistHeader) {
 				if (item.on_mouse_lbtn_down(x, y, m)) {
 					return true;    // Was handled by hyperlinks
 				}
@@ -820,6 +821,8 @@ class PlaylistCallbacks {
 				}
 
 				pl.playlist.ctx_menu_sort(cmm);
+
+				DiscogsAppendContextMenu(cmm, metadb);
 
 				if (grSet.showWeblinks) {
 					pl.playlist.ctx_menu_weblinks(cmm, metadb);

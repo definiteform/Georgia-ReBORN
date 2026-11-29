@@ -1103,7 +1103,10 @@ class MessageManager {
 					+ 'Something went wrong...'
 			},
 			playlistCustomHeaderInfo: {
-				msg: 'Enter your custom playlist header info pattern:'
+				msg: 'Enter your custom playlist header info pattern.\n'
+					+ 'It replaces the entire info line under the album title (genre, codec, tracks, time).\n'
+					+ 'Leave empty to restore the default info line.\n\n'
+					+ 'Discogs example:\n%discogs_catalog% | %discogs_released% | %style%'
 			},
 			playlistCustomHeaderInfoError: {
 				msg: `Pattern is not valid:\n${grm.inputBox.inputBoxUserValue}\n\n`

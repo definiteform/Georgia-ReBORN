@@ -405,6 +405,7 @@ grSet.addProperties({
 	jumpSearchIncludePlaylist:          ['Georgia-ReBORN - 09. Player controls: Jump search include playlist', true], // true: Include playlist in library search query
 	jumpSearchComposerOnly:             ['Georgia-ReBORN - 09. Player controls: Jump search composer only', false], // true: Composer only in jump search query
 	jumpSearchDisabled:                 ['Georgia-ReBORN - 09. Player controls: Jump search disabled', false], // true: Disable jump search
+	jumpSearchIgnoredKeys:              ['Georgia-ReBORN - 09. Player controls: Jump search ignored keys', 'L'], // 'L', characters that never start a jump search, i.e keys bound to foobar keyboard shortcuts
 	playlistWheelScrollSteps:           ['Georgia-ReBORN - 09. Player controls: Mouse wheel scroll steps (Playlist)', 3], // Playlist mouse wheel scroll steps
 	playlistWheelScrollDuration:        ['Georgia-ReBORN - 09. Player controls: Mouse wheel scroll smooth duration (Playlist)', 300], // Playlist mouse wheel scroll smooth duration in ms
 	playlistAutoScrollNowPlaying:       ['Georgia-ReBORN - 09. Player controls: Auto-scroll to current playing song (Playlist)', false], // Auto-scroll to current playing song in playlist
@@ -486,7 +487,7 @@ grSet.addProperties({
 	showWaveformBar_artwork:            ['Georgia-ReBORN - 09. Player controls: Show waveform bar (Artwork)', true], // true: Show waveform bar in Artwork layout, otherwise hide it (useful is using another panel for this)
 	showWaveformBar_compact:            ['Georgia-ReBORN - 09. Player controls: Show waveform bar (Compact)', true], // true: Show waveform bar in Compact layout, otherwise hide it (useful is using another panel for this)
 	lowerBarArtistBtnAction:            ['Georgia-ReBORN - 09. Player controls: Lower bar artist button action', 'playlist'], // 'playlist', the lower bar artist button action type when clicked upon.
-	lowerBarArtistBtnWebsite:           ['Georgia-ReBORN - 09. Player controls: Lower bar artist button website', 'lastfm'], // 'lastfm', which website will be opened when the lower bar artist button is clicked upon.
+	lowerBarArtistBtnWebsite:           ['Georgia-ReBORN - 09. Player controls: Lower bar artist button website', 'discogs'], // 'discogs', which website will be opened when the lower bar artist button is clicked upon.
 	addTracksPlaylist:                  ['Georgia-ReBORN - 09. Player controls: Add tracks playlist', 'Favorites'], // 'Favorites', the playlist where tracks will be added when using the add tracks button.
 	addTracksButtonAction:              ['Georgia-ReBORN - 09. Player controls: Add tracks button action', 'selection'], // 'selection', 'nowplaying, the add tracks button action behavior when adding tracks.
 	playbackTimeDisplay:                ['Georgia-ReBORN - 09. Player controls: Playback time display', 'default'], // Change playback time display from time elapsed to time remaining or percent
@@ -1150,6 +1151,7 @@ class ThemeSettingsManager {
 		this._setSetting(grSet, 'jumpSearchIncludePlaylist', grCfg.themeControls, 'jumpSearchIncludePlaylist', true);
 		this._setSetting(grSet, 'jumpSearchComposerOnly', grCfg.themeControls, 'jumpSearchComposerOnly', false);
 		this._setSetting(grSet, 'jumpSearchDisabled', grCfg.themeControls, 'jumpSearchDisabled', false);
+		this._setSetting(grSet, 'jumpSearchIgnoredKeys', grCfg.themeControls, 'jumpSearchIgnoredKeys', 'L');
 		this._setSetting(grSet, 'playlistWheelScrollSteps', grCfg.themeControls, 'playlistWheelScrollSteps', 3);
 		this._setSetting(grSet, 'playlistWheelScrollDuration', grCfg.themeControls, 'playlistWheelScrollDuration', 300);
 		this._setSetting(grSet, 'playlistAutoScrollNowPlaying', grCfg.themeControls, 'playlistAutoScrollNowPlaying', false);
@@ -1239,7 +1241,7 @@ class ThemeSettingsManager {
 		this._setSetting(grSet, 'showWaveformBar_artwork', grCfg.themeControls, 'showWaveformBar_artwork', true);
 		this._setSetting(grSet, 'showWaveformBar_compact', grCfg.themeControls, 'showWaveformBar_compact', true);
 		this._setSetting(grSet, 'lowerBarArtistBtnAction', grCfg.themeControls, 'lowerBarArtistBtnAction', 'playlist');
-		this._setSetting(grSet, 'lowerBarArtistBtnWebsite', grCfg.themeControls, 'lowerBarArtistBtnWebsite', 'lastfm');
+		this._setSetting(grSet, 'lowerBarArtistBtnWebsite', grCfg.themeControls, 'lowerBarArtistBtnWebsite', 'discogs');
 		this._setSetting(grSet, 'addTracksPlaylist', grCfg.themeControls, 'addTracksPlaylist', 'Favorites');
 		this._setSetting(grSet, 'addTracksButtonAction', grCfg.themeControls, 'addTracksButtonAction', 'selection');
 		this._setSetting(grSet, 'playbackTimeDisplay', grCfg.themeControls, 'playbackTimeDisplay', 'default');

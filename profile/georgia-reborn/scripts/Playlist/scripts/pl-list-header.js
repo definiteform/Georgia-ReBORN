@@ -692,11 +692,11 @@ class PlaylistHeader extends PlaylistBaseHeader {
 				const info_w = this.w - info_x;
 				const info_text_format = Stringformat.Trim_Ellipsis_Char | Stringformat.No_Wrap;
 
-				// * Genres
+				// * Genres - hidden when a custom header info pattern is used, the pattern replaces the entire info line
 				let genre_text_w = 0;
 				const extraGenreSpacing = 0; // Don't use SCALE() due to font differences
 				let genreX = info_x;
-				if (!is_radio && this.grouping_handler.get_query_name() !== 'artist') {
+				if (!is_radio && this.grouping_handler.get_query_name() !== 'artist' && !this.getCustomInfoText()) {
 					if (!this.hyperlinks.genre0) {
 						const genre_text = $('[%genre%]', this.metadb).replace(Regex.CommaSpace, ` ${Unicode.Bullet} `);
 						genre_text_w = Math.ceil(gr.MeasureString(genre_text, pl.font.info, 0, 0, 0, 0).Width + extraGenreSpacing);
@@ -1111,8 +1111,8 @@ class PlaylistHeader extends PlaylistBaseHeader {
 			this.hyperlinks[`label${i}`] = new Hyperlink(labels[i], pl.font.info, 'label', label_left, label_y, this.w, true);
 		}
 
-		// * Genres
-		const genres = GetMetaValues('%genre%', this.metadb);
+		// * Genres - not created when a custom header info pattern replaces the info line
+		const genres = this.getCustomInfoText() ? [] : GetMetaValues('%genre%', this.metadb);
 		let genre_left = left_pad;
 		const genre_y = label_y;
 		for (let i = 0; i < genres.length; i++) {
@@ -1256,6 +1256,10 @@ class PlaylistHeader extends PlaylistBaseHeader {
 	 * @returns {string} The information about the group.
 	 */
 	getGroupInfoString(radio, hasGenre) {
+		// * A custom header info pattern replaces the entire info line (genres, codec, tracks, time, etc.)
+		const customInfoText = this.getCustomInfoText();
+		if (customInfoText) return customInfoText;
+
 		const meta = this.group_info_meta;
 		const albumKey = PlaylistHeader.get_album_key(this.metadb);
 		const cacheKey = `${albumKey}_${radio ? 1 : 0}_${hasGenre ? 1 : 0}_${meta.codec}_${meta.encoding}_${meta.codec_profile}`;
@@ -1290,13 +1294,22 @@ class PlaylistHeader extends PlaylistBaseHeader {
 			if (albumRating > 0) infoText += ` | Rating: ${albumRating}`;
 		}
 
-		const customInfoText = $(grCfg.settings.playlistCustomHeaderInfo, this.metadb);
-		if (customInfoText !== '') return ` | ${customInfoText}`;
-
 		// * Cache it: store under key for this variation
 		pl.header_group_info.set(cacheKey, infoText);
 
 		return infoText;
+	}
+
+	/**
+	 * Gets the evaluated custom header info pattern ( Playlist > Album header > Customize header info ).
+	 * When set, it replaces the entire header info line, including the genre, codec, track count and time.
+	 * Example for foo_discogger tags: %discogs_catalog% | %discogs_released% | %style%
+	 * @returns {string} The evaluated pattern or an empty string when no pattern is set or it evaluates to nothing.
+	 */
+	getCustomInfoText() {
+		const pattern = grCfg.settings.playlistCustomHeaderInfo;
+		if (!pattern || !this.metadb) return '';
+		return $(pattern, this.metadb).trim();
 	}
 
 	/**

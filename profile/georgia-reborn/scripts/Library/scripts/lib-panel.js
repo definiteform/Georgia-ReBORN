@@ -1,5 +1,15 @@
 'use strict';
 
+/**
+ * Library views for foo_discogger tagged releases.
+ * @type {string[]}
+ */
+const LibDiscogsViews = [
+	'View by Discogs Label | Catalog // $if3(%discogs_label%,%label%,%publisher%,)|[%discogs_catalog% - ][%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%',
+	'View by Style // %<style>%|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%',
+	'View by Discogs Format // $if2(%discogs_format%,Unknown format)|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'
+];
+
 class LibPanel {
 	constructor() {
 		const DT_CENTER = 0x00000001;
@@ -443,6 +453,36 @@ class LibPanel {
 		return findViewIndex;
 	}
 
+	/**
+	 * Adds the Discogs library views to an existing view list once, after the last used view slot.
+	 * Fresh installs get them from the default views. A panel property marks the migration as done,
+	 * so views removed by the user are not added again.
+	 */
+	addDiscogsViews() {
+		const migratedProp = 'Panel Library - Discogs Views Added';
+		if (libSet.get(migratedProp, false)) return;
+		libSet.set(migratedProp, true);
+		if (libSet.initialLoadViews) return; // Fresh install, the default views already contain them
+
+		const slot = (i) => `Panel Library - View ${$Lib.padNumber(i, 2)}: Name // Pattern`;
+		const existing = [];
+		let lastUsed = 0;
+		for (let i = 1; i < 100; i++) {
+			const view = libSet.get(slot(i));
+			if (view) {
+				existing.push(view.split('//')[0].trim());
+				lastUsed = i;
+			}
+		}
+
+		let next = lastUsed + 1;
+		for (const view of LibDiscogsViews) {
+			if (next >= 100) break;
+			if (existing.includes(view.split('//')[0].trim())) continue;
+			libSet.set(slot(next++), view);
+		}
+	}
+
 	getViews() {
 		let pt = [
 			['Panel Library - View 01: Name // Pattern', 'View by Folder Structure // Pattern Not Configurable'],
@@ -454,9 +494,11 @@ class LibPanel {
 			['Panel Library - View 07: Name // Pattern', 'View by Country // %artistcountry%|[%album artist%]|[%album%]|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
 			['Panel Library - View 08: Name // Pattern', 'View by Country | Genre // %artistcountry%|%<genre>%|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
 			['Panel Library - View 09: Name // Pattern', 'View by Genre // %<genre>%|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
-			['Panel Library - View 10: Name // Pattern', 'View by Label // %label%|[%album artist%]|[%album%]|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
-			['Panel Library - View 11: Name // Pattern', 'View by Year // %date%|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%']
+			['Panel Library - View 10: Name // Pattern', 'View by Label // $if3(%label%,%discogs_label%,%publisher%,)|[%album artist%]|[%album%]|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
+			['Panel Library - View 11: Name // Pattern', 'View by Year // %date%|[%album artist% - ]%album%|[$ifgreater(%totaldiscs%,1,[%discnumber%.],)%tracknumber%. ][%track artist% - ]%title%'],
+			...LibDiscogsViews.map((view, i) => [`Panel Library - View ${$Lib.padNumber(12 + i, 2)}: Name // Pattern`, view])
 		];
+		this.addDiscogsViews();
 		let grps = [];
 		this.defViewPatterns = pt.map(v => {
 			grps = v[1].split('//');

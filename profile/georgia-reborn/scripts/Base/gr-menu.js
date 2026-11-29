@@ -1451,6 +1451,13 @@ class TopMenuOptions {
 		playerControlsJumpSearchMenu.addSeparator();
 		playerControlsJumpSearchMenu.addToggleItem('Composer only in jump search query', grSet, 'jumpSearchComposerOnly');
 		playerControlsJumpSearchMenu.addSeparator();
+		playerControlsJumpSearchMenu.addItem(`Ignored keys (foobar shortcuts): ${grSet.jumpSearchIgnoredKeys || 'none'}`, false, () => {
+			try {
+				const value = utils.InputBox(window.ID, 'Characters that should never start a jump search.\nUse this for keys bound to foobar keyboard shortcuts (e.g. L for Album List),\nso pressing them does not open the theme Library.\n\nExample: LQ', 'Georgia-ReBORN', grSet.jumpSearchIgnoredKeys || '', true);
+				grSet.jumpSearchIgnoredKeys = String(value || '').replace(/\s/g, '');
+			} catch (e) {} // Cancelled
+		});
+		playerControlsJumpSearchMenu.addSeparator();
 		playerControlsJumpSearchMenu.addToggleItem('Disable jump search', grSet, 'jumpSearchDisabled');
 		playerControlsJumpSearchMenu.appendTo(playerControlsMenu);
 
@@ -4337,6 +4344,37 @@ class TopMenuOptions {
 				start();
 				console.log(`\n>>> Georgia-ReBORN theme settings have been successfully loaded from ${fb.ProfilePath}georgia-reborn\\configs\\georgia-reborn-config.jsonc <<<\n\n`);
 			});
+		});
+		themeConfigMenu.addSeparator();
+		themeConfigMenu.addItem('Export full backup (settings + config files)', false, () => {
+			const start = async () => {
+				const file = await grCfg.exportBackup();
+				fb.ShowPopupMessage('Georgia-ReBORN full backup exported to:\n\n'
+					+ `${file}\n\n`
+					+ 'The backup folder is outside of the georgia-reborn folder,\n'
+					+ 'so it is kept when you redownload and copy the theme again.\n\n'
+					+ 'After updating, use Options > Settings > Configuration > Import full backup.', 'Georgia-ReBORN');
+			};
+			start();
+		});
+		themeConfigMenu.addItem('Import full backup (latest)', false, () => {
+			const file = `${grCfg.getBackupFolder()}georgia-reborn-backup-latest.json`;
+			const msg = `Import the latest Georgia-ReBORN full backup?\n\n${file}\n\nAll theme settings and both config files will be replaced and the theme will reload.\nYour current config files are copied to *-before-import.jsonc first.\n\n`;
+			grm.msg.showPopup(false, msg, msg, 'Yes', 'No', (confirmed) => {
+				if (confirmed) grCfg.importBackup(file);
+			});
+		});
+		themeConfigMenu.addItem('Import full backup from file...', false, () => {
+			let file = '';
+			try {
+				file = utils.InputBox(window.ID, 'Enter the full path of the Georgia-ReBORN backup file (.json):', 'Georgia-ReBORN', `${grCfg.getBackupFolder()}georgia-reborn-backup-latest.json`, true);
+			} catch (e) { return; } // Cancelled
+			if (file) grCfg.importBackup(file.trim().replace(/^"|"$/g, ''));
+		});
+		themeConfigMenu.addItem('Open backup folder', false, () => {
+			const folder = grCfg.getBackupFolder();
+			if (!IsFolder(folder)) CreateFolder(folder);
+			OpenExplorer(`explorer "${folder}"`, false);
 		});
 		themeConfigMenu.addSeparator();
 		themeConfigMenu.addItem('Load default settings', false, () => {

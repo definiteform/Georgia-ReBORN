@@ -596,7 +596,7 @@ class Button {
 		grm.ui.displayPanel('playlist', true);
 
 		if (grSet.lowerBarArtistBtnAction === 'website') {
-			WebsiteOpen(grSet.lowerBarArtistBtnWebsite, grm.ui.initMetadb());
+			WebsiteOpen(grSet.lowerBarArtistBtnWebsite, grm.ui.initMetadb(), false, 'artist');
 			return;
 		}
 

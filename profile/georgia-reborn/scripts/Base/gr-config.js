@@ -660,6 +660,10 @@ class ConfigurationManager {
 	 * If the configuration files do not exist, it creates them with default values.
 	 */
 	initializeConfigs() {
+		// * The config files are not shipped with the theme ( so redownloads never overwrite them ), make sure the folder exists
+		const configFolder = `${fb.ProfilePath}georgia-reborn\configs`;
+		if (!IsFolder(configFolder)) CreateFolder(configFolder);
+
 		if (this.config.fileExists) {
 			this.readDefaultConfig();
 		} else {
@@ -1024,6 +1028,8 @@ class ConfigurationManager {
 		this._processSettingUpdates(configFile.title_format_strings, settingUpdates, grDef.titleFormatSchema, grDef.titleFormatComments);
 		// #endregion
 
+		this.migrateDiscogs(configFile);
+
 		// * Update config settings which have changed since last update
 		if (version !== storedVersion) {
 			switch (storedVersion) {
@@ -1048,6 +1054,198 @@ class ConfigurationManager {
 		}
 
 		grSet.version = this.currentVersion; // Always update the version panel property
+	}
+
+	// * PUBLIC METHODS - BACKUP * //
+	// #region PUBLIC METHODS - BACKUP
+	/**
+	 * Gets the folder for full theme backups. It is outside of the georgia-reborn folder,
+	 * so it survives when the theme is redownloaded and copied over the profile.
+	 * @returns {string} The backup folder path with a trailing backslash.
+	 */
+	getBackupFolder() {
+		return `${fb.ProfilePath}georgia-reborn-backup\\`;
+	}
+
+	/**
+	 * Reads a text file that was written as Unicode ( UTF-16 ) or UTF-8 by the theme.
+	 * @param {string} path - The file path.
+	 * @returns {string} The file contents or an empty string if the file does not exist.
+	 * @private
+	 */
+	_readBackupText(path) {
+		if (!IsFile(path)) return '';
+		const stream = fso.GetFile(path).OpenAsTextStream(FileMode.Read, FileType.Unicode);
+		const text = stream.AtEndOfStream ? '' : stream.ReadAll();
+		stream.Close();
+		return text;
+	}
+
+	/**
+	 * Writes a text file as Unicode ( UTF-16 ), the same way the theme writes its config files.
+	 * @param {string} path - The file path.
+	 * @param {string} text - The file contents.
+	 * @private
+	 */
+	_writeBackupText(path, text) {
+		const folder = utils.SplitFilePath(path)[0];
+		if (!IsFolder(folder)) CreateFolder(folder);
+		const stream = fso.CreateTextFile(path, true, true);
+		stream.Write(text);
+		stream.Close();
+	}
+
+	/**
+	 * Collects the names and values of all theme panel properties ( Georgia-ReBORN, Playlist, Library, Biography ),
+	 * including the dynamic Library view and filter slots.
+	 * @returns {{[name: string]: *}} The panel properties.
+	 * @private
+	 */
+	_collectPanelProperties() {
+		const properties = {};
+		const add = (name) => {
+			if (!name || name in properties) return;
+			const value = window.GetProperty(name);
+			if (value !== undefined && value !== null) properties[name] = value;
+		};
+
+		for (const settings of [grSet, plSet, libSet, bioSet]) {
+			if (!settings) continue;
+			for (const key of Object.keys(settings)) {
+				if (key.endsWith('_internal') && settings[key] && settings[key].name) add(settings[key].name);
+			}
+		}
+
+		for (let i = 1; i < 100; i++) {
+			const slot = String(i).padStart(2, '0');
+			add(`Panel Library - View ${slot}: Name // Pattern`);
+			add(`Panel Library - Filter ${slot}: Name // Query`);
+		}
+
+		add('Georgia-ReBORN - 00. Discogs integration migrated');
+		add('Panel Library - Discogs Views Added');
+
+		return properties;
+	}
+
+	/**
+	 * Exports a full theme backup: all panel properties plus the main and custom config files.
+	 * Current settings are saved to the config file first, so the backup is complete even for
+	 * settings that are only stored as panel properties.
+	 * Writes a timestamped file and `georgia-reborn-backup-latest.json` to the backup folder.
+	 * @returns {Promise<string>} The path of the written backup file.
+	 */
+	async exportBackup() {
+		await grm.settings.setThemeSettings(true); // Sync panel properties into georgia-reborn-config.jsonc
+
+		const backup = {
+			format: 'georgia-reborn-backup',
+			formatVersion: 1,
+			themeVersion: this.currentVersion,
+			created: new Date().toISOString(),
+			configMain: this._readBackupText(this.configPath),
+			configCustom: this._readBackupText(this.configPathCustom),
+			properties: this._collectPanelProperties()
+		};
+
+		const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+		const folder = this.getBackupFolder();
+		const file = `${folder}georgia-reborn-backup-${stamp}.json`;
+		const json = JSON.stringify(backup, null, '\t');
+
+		this._writeBackupText(file, json);
+		this._writeBackupText(`${folder}georgia-reborn-backup-latest.json`, json);
+
+		console.log(`\n>>> Georgia-ReBORN full backup exported to ${file} (${Object.keys(backup.properties).length} panel properties) <<<\n\n`);
+		return file;
+	}
+
+	/**
+	 * Imports a full theme backup made with `exportBackup` and reloads the theme.
+	 * Restores the main and custom config files and every panel property in the backup.
+	 * The current config files are copied to `*-before-import.jsonc` first.
+	 * @param {string} [file] - The backup file, defaults to `georgia-reborn-backup-latest.json` in the backup folder.
+	 * @returns {boolean} True if the backup was imported.
+	 */
+	importBackup(file = `${this.getBackupFolder()}georgia-reborn-backup-latest.json`) {
+		let backup;
+		try {
+			backup = JSON.parse(this._readBackupText(file));
+		} catch (e) {
+			fb.ShowPopupMessage(`Could not read the Georgia-ReBORN backup file:\n${file}\n\n${e.message}`, 'Georgia-ReBORN');
+			return false;
+		}
+
+		if (!backup || backup.format !== 'georgia-reborn-backup') {
+			fb.ShowPopupMessage(`This is not a Georgia-ReBORN backup file:\n${file}`, 'Georgia-ReBORN');
+			return false;
+		}
+
+		const configFolder = `${fb.ProfilePath}georgia-reborn\\configs\\`;
+		if (IsFile(this.configPath)) fso.CopyFile(this.configPath, `${configFolder}georgia-reborn-config-before-import.jsonc`);
+		if (IsFile(this.configPathCustom)) fso.CopyFile(this.configPathCustom, `${configFolder}georgia-reborn-custom-before-import.jsonc`);
+
+		if (backup.configMain) this._writeBackupText(this.configPath, backup.configMain);
+		if (backup.configCustom) this._writeBackupText(this.configPathCustom, backup.configCustom);
+
+		for (const [name, value] of Object.entries(backup.properties || {})) {
+			window.SetProperty(name, value);
+		}
+
+		console.log(`\n>>> Georgia-ReBORN full backup imported from ${file} (theme v${backup.themeVersion}, ${backup.created}) <<<\n\n`);
+		window.Reload();
+		return true;
+	}
+	// #endregion
+
+	/**
+	 * Adds the Discogs integration to an existing config file once:
+	 * - Fixes the broken default 'Style' metadata grid entry.
+	 * - Adds the Discogs metadata grid entries after 'Style' ( or before the blank entries ).
+	 * - Adds the "by Discogs release" playlist grouping preset.
+	 * A panel property marks the migration as done, so entries removed by the user are not added again.
+	 * @param {object} configFile - The parsed main config file.
+	 */
+	migrateDiscogs(configFile) {
+		const migratedProp = 'Georgia-ReBORN - 00. Discogs integration migrated';
+		if (window.GetProperty(migratedProp, false)) return;
+
+		let changed = false;
+		const grid = configFile.metadataGrid;
+
+		if (Array.isArray(grid)) {
+			const style = grid.find(e => e.label === 'Style');
+			if (style && style.val === `$meta_sep(style, ${Unicode.MiddleDot} )]`) {
+				style.val = `[$meta_sep(style, ${Unicode.MiddleDot} )]`;
+				changed = true;
+			}
+
+			const missing = grDef.metadataGridDiscogsDefaults.filter(def => !grid.some(e => e.label === def.label));
+			if (missing.length) {
+				const styleIdx = grid.findIndex(e => e.label === 'Style');
+				const blankIdx = grid.findIndex(e => String(e.label).startsWith('Blank'));
+				const insertIdx = styleIdx !== -1 ? styleIdx + 1 : blankIdx !== -1 ? blankIdx : grid.length;
+				grid.splice(insertIdx, 0, ...missing.map(e => ({ label: e.label, val: e.val })));
+				changed = true;
+			}
+		}
+
+		const presets = configFile.themePlaylistGroupingPresets;
+		if (Array.isArray(presets) && !presets.some(p => p.name === grDef.themePlaylistGroupingDiscogsPreset.name)) {
+			presets.push({ ...grDef.themePlaylistGroupingDiscogsPreset });
+			changed = true;
+		}
+
+		window.SetProperty(migratedProp, true);
+		if (!changed) return;
+
+		const backupFile = 'georgia-reborn\\configs\\georgia-reborn-config-before-discogs.jsonc';
+		console.log(`> Georgia-ReBORN: Adding Discogs integration to the config, backup saved to ${backupFile}`);
+		fso.CopyFile(this.configPath, fb.ProfilePath + backupFile);
+		if (Array.isArray(grid)) this.config.addConfigurationObject(grDef.metadataGridSchema, grid);
+		if (Array.isArray(presets)) this.config.addConfigurationObject(grDef.themePlaylistGroupingPresetsSchema, presets);
+		this.config.writeConfiguration();
+		window.Reload(); // Reinit new config
 	}
 
 	/**

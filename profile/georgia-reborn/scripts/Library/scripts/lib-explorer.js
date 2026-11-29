@@ -8525,7 +8525,7 @@ class LibExplorerWeb {
 			youTube: `https://www.youtube.com/results?search_type=&search_query=${searchQuery}`,
 			lastfm: `https://www.last.fm/music/${searchQuery.replace('/', '%252F')}`,
 			allMusic: `https://www.allmusic.com/search/all/${searchQuery}`,
-			discogs: `https://www.discogs.com/search?q=${searchQuery}+${album}`,
+			discogs: DiscogsUrl('release', metadb) || `https://www.discogs.com/search?q=${searchQuery}+${album}`,
 			musicBrainz: `https://musicbrainz.org/taglookup/index?tag-lookup.artist=${searchQuery}&tag-lookup.release=${album}`,
 			bandcamp: `https://bandcamp.com/search?q=${searchQuery}&item_type`,
 			aoty: `https://www.albumoftheyear.org/search/?q=${searchQuery}+${album}`,

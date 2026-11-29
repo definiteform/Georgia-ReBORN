@@ -1347,6 +1347,12 @@ class Hyperlink {
 			}
 		};
 
+		// * Alt+click opens the hyperlink on Discogs instead of populating the "Search" playlist
+		if (this.type !== 'update' && utils.IsKeyPressed(VKey.MENU)) {
+			DiscogsOpenHyperlinkSearch(this.type, this.text);
+			return;
+		}
+
 		/** @type {string} */
 		let query;
 		switch (this.type) {
@@ -1354,7 +1360,7 @@ class Hyperlink {
 			case 'date':   query = grSet.showPlaylistFullDate ? `"${grTF.date}" IS ${this.text}` : `"$year(%date%)" IS ${this.text}`; break;
 			case 'artist': query = grSet.headerFlipRows ? `Album HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"` : `Artist HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR Album Artist HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR ARTISTFILTER HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"`; break;
 			case 'album':  query = grSet.headerFlipRows ? `Artist HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR Album Artist HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR ARTISTFILTER HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"` : `Album HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"`; break;
-			case 'label':  query = `Label HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR Publisher HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"`; break;
+			case 'label':  query = `Label HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR Publisher HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}" OR DISCOGS_LABEL HAS "${this.text.replace(Regex.PunctQuoteDouble, '')}"`; break;
 			default:       query = `${this.type} IS "${this.text}"`; break;
 		}
 
@@ -1485,7 +1491,7 @@ class JumpSearch {
 
 		if (grSet.jumpSearchDisabled || lib.panel.search.active ||
 			utils.IsKeyPressed(VKey.CONTROL) || utils.IsKeyPressed(VKey.ESCAPE) ||
-			this.jSearch === '' && text === ' ') {
+			this.jSearch === '' && (text === ' ' || JumpSearchKeyIgnored(text))) {
 			return;
 		}
 

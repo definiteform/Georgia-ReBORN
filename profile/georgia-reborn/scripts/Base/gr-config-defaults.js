@@ -772,6 +772,7 @@ class ConfigDefaults {
 			jumpSearchIncludePlaylist: true,
 			jumpSearchComposerOnly: false,
 			jumpSearchDisabled: false,
+			jumpSearchIgnoredKeys: 'L',
 			playlistWheelScrollSteps: 3,
 			playlistWheelScrollDuration: 300,
 			playlistAutoScrollNowPlaying: false,
@@ -859,7 +860,7 @@ class ConfigDefaults {
 			showWaveformBar_artwork: true,
 			showWaveformBar_compact: true,
 			lowerBarArtistBtnAction: 'playlist',
-			lowerBarArtistBtnWebsite: 'lastfm',
+			lowerBarArtistBtnWebsite: 'discogs',
 			addTracksPlaylist: 'Favorites',
 			addTracksButtonAction: 'selection',
 			playbackTimeDisplay: 'default',
@@ -943,6 +944,7 @@ class ConfigDefaults {
 			jumpSearchIncludePlaylist: 'Values: true, false - Options > Player controls > Jump search > Include playlist in library search query',
 			jumpSearchComposerOnly: 'Values: true, false - Options > Player controls > Jump search > Composer only in jump search query',
 			jumpSearchDisabled: 'Values: true, false - Options > Player controls > Jump search > Disable jump search',
+			jumpSearchIgnoredKeys: 'Values: string of characters, e.g "L" or "LQ" - Options > Player controls > Jump search > Ignored keys - Characters that never start a jump search. Use it for keys bound to foobar keyboard shortcuts so they do not open the theme Library',
 			playlistWheelScrollSteps: 'Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 - Options > Player controls > Scrollbar > Playlist > Mouse wheel scroll steps',
 			playlistWheelScrollDuration: 'Values: 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000 - Options > Player controls > Scrollbar > Playlist > Mouse wheel scroll smooth duration',
 			playlistAutoScrollNowPlaying: 'Values: true, false - Options > Player controls > Scrollbar > Playlist > Auto-scroll to current playing song',
@@ -1221,6 +1223,17 @@ class ConfigDefaults {
 			'///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////// ');
 
 		/** @public @type {PlaylistGroupingPresets[]} Playlist grouping presets with default entries and values. */
+		/** @public @type {object} Playlist grouping preset for foo_discogger tagged releases, also added to existing configs once by migrateCheck. */
+		this.themePlaylistGroupingDiscogsPreset = {
+			name: 'discogs_release',
+			description: 'by Discogs release / disc number',
+			group_query: '$if2(%discogs_release_id%,%album artist%%album%%edition%)%discnumber%',
+			title_query: '[%album artist%]',
+			sub_title_query: "[%album%[ '('%albumsubtitle%')']][ - '['%edition%']']",
+			show_date: true,
+			show_disc: true
+		};
+
 		this.themePlaylistGroupingPresets = [
 			{
 				name: 'artist',
@@ -1275,7 +1288,8 @@ class ConfigDefaults {
 				sub_title_query: "[%album%[ '('%albumsubtitle%')']][ - '['%edition%']']",
 				show_date: true,
 				show_disc: false
-			}
+			},
+			this.themePlaylistGroupingDiscogsPreset
 		];
 
 		/** @public @type {object} Playlist grouping presets config header description. */
@@ -1392,6 +1406,13 @@ class ConfigDefaults {
 		 * @property {boolean} [age] If True, appends the "(1y 10, 23d)" style text to the evaluated val. Only valid for date strings.
 		 * @property {string} [comment] Optional comment for the .jsonc file.
 		 */
+		/** @public @type {MetadataGridEntry[]} Metadata grid Discogs entries from foo_discogger tags, also added to existing configs once by migrateCheck. */
+		this.metadataGridDiscogsDefaults = [
+			{ label: 'Format',          val: '[%discogs_format%]', comment: 'Discogs release format written by foo_discogger, i.e. Vinyl, LP, Album' },
+			{ label: 'Released',        val: '$if($strcmp(%discogs_released%,$if3(%original release date%,%originaldate%,%date%,)),,[%discogs_released%])', comment: 'Discogs release date of this pressing, hidden when it is the same as the album date' },
+			{ label: 'Discogs',         val: `[r%discogs_release_id%][$if(%discogs_master_release_id%, ${Unicode.MiddleDot} m%discogs_master_release_id%)][$if(%discogs_rating%, ${Unicode.MiddleDot} %discogs_rating%/5[ (%discogs_votes% votes)])]`, comment: 'Discogs release id, master id and community rating written by foo_discogger' }
+		];
+
 		/** @public @type {MetadataGridEntry[]} Metadata grid default entries and values. */
 		this.metadataGridDefaults = [
 			{ label: 'Disc',            val: `$if(${this.titleFormatDefaults.disc_subtitle},[Disc %discnumber% ${Unicode.EnDash} ]${this.titleFormatDefaults.disc_subtitle})` },
@@ -1404,7 +1425,8 @@ class ConfigDefaults {
 			{ label: 'Rel. Country',    val: `$puts(cn,$if3(%catalognumber%,%catalog%,%discogs_catalog%,))[$if($get(cn),,$replace(${this.titleFormatDefaults.releaseCountry},XW,))]`, comment: 'Only shown if %catalognumber% or %discogs_catalog% is not present. If release country is entire world (\'XW\') value is hidden.' },
 			{ label: 'Track',           val: '$if(%tracknumber%,$num(%tracknumber%,1)$if(%totaltracks%,/$num(%totaltracks%,1))$ifgreater(%totaldiscs%,1,   CD %discnumber%/$num(%totaldiscs%,1),)' },
 			{ label: 'Genre',           val: `[$meta_sep(genre, ${Unicode.MiddleDot} )]` },
-			{ label: 'Style',           val: `$meta_sep(style, ${Unicode.MiddleDot} )]` },
+			{ label: 'Style',           val: `[$meta_sep(style, ${Unicode.MiddleDot} )]` },
+			...this.metadataGridDiscogsDefaults,
 			{ label: 'Release',         val: '[%release%]' },
 			{ label: 'Codec',           val: '[%codec%]' },
 			{ label: 'Channels',        val: '[%channels%]' },

@@ -176,6 +176,12 @@ class ContextMenus {
 	 * @param {ContextMenu} cm - The context menu object.
 	 */
 	contextMenuAlbumCover(cm) {
+		const discogsMetadb = grm.ui.initMetadb();
+		if (discogsMetadb) {
+			DiscogsAppendContextMenu(cm, discogsMetadb);
+			cm.separator();
+		}
+
 		if (!grSet.showTransportControls_default) {
 			cm.appendItem('Stop', () => {
 				fb.Stop();
