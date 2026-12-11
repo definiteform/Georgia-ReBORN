@@ -4104,3 +4104,110 @@ class PlaylistMetaManager {
 	}
 	// #endregion
 }
+
+
+///////////////////////////////
+// * PLAYLIST LAST.FM SYNC * //
+///////////////////////////////
+/**
+ * Asks foo_enhanced_playcount to retrieve last.fm scrobbles for the tracks of the displayed playlist,
+ * so %lastfm_play_count% is available when a playlist is opened, not only after a track was played.
+ *
+ * foo_enhanced_playcount only pulls scrobbles automatically for the playing track. This uses its
+ * "Get last.fm scrobbles" context command, which handles up to 50 tracks per call.
+ * Tracks are requested at most once per foobar session, in small batches with a pause in between,
+ * so last.fm is not hammered. When the component stores the data, on_metadb_changed refreshes the rows.
+ */
+class PlaylistLastFmSync {
+	/** @type {string[]} Possible context menu paths of the foo_enhanced_playcount command, the first one that works is remembered. */
+	static commands = [
+		'Playback Statistics/Get last.fm scrobbles',
+		'Enhanced Playback Statistics/Get last.fm scrobbles',
+		'Get last.fm scrobbles',
+		'Playback Statistics/Retrieve Last.fm Scrobbles',
+		'Retrieve Last.fm Scrobbles'
+	];
+	/** @type {string|null} The working command path, null when not found yet. */
+	static command = null;
+	/** @type {boolean} True when none of the commands exist ( component missing ), stops further attempts. */
+	static unavailable = false;
+	/** @type {Set<string>} Raw paths already requested in this foobar session. */
+	static requested = new Set();
+	/** @type {number} Tracks per context command call, foo_enhanced_playcount handles up to 50. */
+	static batchSize = 50;
+	/** @type {number} Pause between batches in ms. */
+	static batchDelay = 4000;
+	/** @type {number} Maximum tracks requested per foobar session. */
+	static sessionLimit = 3000;
+	/** @type {number} The schedule timer. */
+	static timer = 0;
+	/** @type {number} The batch timer. */
+	static batchTimer = 0;
+
+	/**
+	 * Schedules a last.fm scrobble check for a playlist. Repeated calls ( playlist edits, switching ) are debounced.
+	 * @param {number} playlistIndex - The playlist index.
+	 * @param {number} [delay] - The delay in ms before checking.
+	 */
+	static schedule(playlistIndex, delay = 2000) {
+		if (!grSet.lastFmAutoPullScrobbles || this.unavailable || playlistIndex < 0) return;
+		clearTimeout(this.timer);
+		this.timer = setTimeout(() => this.run(playlistIndex), delay);
+	}
+
+	/**
+	 * Collects the tracks of a playlist without last.fm data and requests them batch by batch.
+	 * @param {number} playlistIndex - The playlist index.
+	 */
+	static run(playlistIndex) {
+		if (!grSet.lastFmAutoPullScrobbles || this.unavailable || playlistIndex >= plman.PlaylistCount) return;
+		clearTimeout(this.batchTimer);
+
+		const items = plman.GetPlaylistItems(playlistIndex);
+		if (!items.Count) return;
+
+		const counts = fb.TitleFormat('[%lastfm_play_count%]').EvalWithMetadbs(items);
+		const pending = [];
+		items.Convert().forEach((metadb, i) => {
+			const path = metadb.RawPath;
+			if (counts[i] !== '' || this.requested.has(path) || Regex.WebStreaming.test(path)) return;
+			pending.push(metadb);
+		});
+		if (!pending.length) return;
+
+		const next = () => {
+			// Stop when the user switched to another playlist, the new playlist gets its own run
+			if (!grSet.lastFmAutoPullScrobbles || this.unavailable || plman.ActivePlaylist !== playlistIndex) return;
+			if (!pending.length || this.requested.size >= this.sessionLimit) return;
+
+			const batch = pending.splice(0, this.batchSize);
+			for (const metadb of batch) this.requested.add(metadb.RawPath);
+
+			if (!this.request(new FbMetadbHandleList(batch))) return;
+			if (pending.length) this.batchTimer = setTimeout(next, this.batchDelay);
+		};
+		next();
+	}
+
+	/**
+	 * Runs the foo_enhanced_playcount "Get last.fm scrobbles" command for a list of tracks.
+	 * @param {FbMetadbHandleList} handles - Up to 50 tracks.
+	 * @returns {boolean} True if the command ran.
+	 */
+	static request(handles) {
+		const candidates = this.command ? [this.command] : this.commands;
+		for (const cmd of candidates) {
+			try {
+				if (fb.RunContextCommandWithMetadb(cmd, handles, 8)) { // 8 = flag_view_full, also finds hidden context menu items
+					if (!this.command) console.log(`Georgia-ReBORN: last.fm play counts => using "${cmd}" from foo_enhanced_playcount`);
+					this.command = cmd;
+					return true;
+				}
+			} catch (e) {} // Try next candidate
+		}
+
+		this.unavailable = true;
+		console.log('Georgia-ReBORN: last.fm play counts => foo_enhanced_playcount "Get last.fm scrobbles" command not found, automatic retrieval disabled for this session');
+		return false;
+	}
+}

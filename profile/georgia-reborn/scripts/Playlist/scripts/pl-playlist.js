@@ -514,6 +514,9 @@ class Playlist extends BaseList {
 
 		this.hyperlink_set_now_playing();
 
+		// * Retrieve missing last.fm play counts for the displayed playlist ( foo_enhanced_playcount )
+		PlaylistLastFmSync.schedule(this.cur_playlist_idx);
+
 		grm.debug.traceListPerformance && console.log(`Playlist initialized in ${profiler.Time}ms`);
 	}
 

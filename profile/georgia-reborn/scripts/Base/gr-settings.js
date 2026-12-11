@@ -562,6 +562,7 @@ grSet.addProperties({
 	showAlbumPlaylistRows:              ['Georgia-ReBORN - 10. Playlist: Show album title in all playlist rows', false], // Show album title in all playlist rows
 	showVinylNums:                      ['Georgia-ReBORN - 10. Playlist: Show vinyl style numbering (e.g. A1)', true], // true: If the tags specified in tf.vinyl_side and tf.vinyl_tracknum are set, then we'll show vinyl style track numbers (i.e. "B2." instead of "04.")
 	lastFmScrobblesFallback:            ['Georgia-ReBORN - 10. Playlist: Show last.fm scrobbles on no local plays', true], // true: Show last.fm scrobbles if no local play count exist
+	lastFmAutoPullScrobbles:            ['Georgia-ReBORN - 10. Playlist: Get last.fm scrobbles for displayed playlist', true], // true: Ask foo_enhanced_playcount to retrieve last.fm scrobbles for tracks in the displayed playlist that have none yet
 	playlistRowHover:                   ['Georgia-ReBORN - 10. Playlist: Row mouse hover', true], // Enable playlist row mouse hover effect
 	playlistPlaybackTimeDisplay:        ['Georgia-ReBORN - 10. Playlist: Playback time display', 'default'], // Change playback time display from time elapsed to time remaining or percent in playlist on currently playing track
 	playlistSortOrderAuto:              ['Georgia-ReBORN - 10. Playlist: Sort order Auto', false], // Playlist auto sort order
@@ -1334,6 +1335,7 @@ class ThemeSettingsManager {
 		this._setSetting(grSet, 'showAlbumPlaylistRows', grCfg.themePlaylist, 'showAlbumPlaylistRows', false);
 		this._setSetting(grSet, 'showVinylNums', grCfg.themePlaylist, 'showVinylNums', true);
 		this._setSetting(grSet, 'lastFmScrobblesFallback', grCfg.themePlaylist, 'lastFmScrobblesFallback', true);
+		this._setSetting(grSet, 'lastFmAutoPullScrobbles', grCfg.themePlaylist, 'lastFmAutoPullScrobbles', true);
 		this._setSetting(grSet, 'playlistRowHover', grCfg.themePlaylist, 'playlistRowHover', true);
 		this._setSetting(grSet, 'playlistPlaybackTimeDisplay', grCfg.themePlaylist, 'playlistPlaybackTimeDisplay', 'default');
 		this._setSetting(grSet, 'playlistSortOrderAuto', grCfg.themePlaylist, 'playlistSortOrderAuto', false);

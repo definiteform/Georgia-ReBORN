@@ -2253,6 +2253,9 @@ class TopMenuOptions {
 		rowsMenu.addToggleItem('Show album title in all rows', grSet, 'showAlbumPlaylistRows', () => { grm.ui.updatePlaylist(); });
 		rowsMenu.addToggleItem('Show vinyl style numbering if available', grSet, 'showVinylNums', () => { grm.ui.updatePlaylist(); });
 		rowsMenu.addToggleItem('Show last.fm scrobbles on no local plays', grSet, 'lastFmScrobblesFallback', () => { grm.ui.updatePlaylist(); });
+		rowsMenu.addToggleItem('Get last.fm scrobbles for displayed playlist', grSet, 'lastFmAutoPullScrobbles', () => {
+			if (grSet.lastFmAutoPullScrobbles) PlaylistLastFmSync.schedule(plman.ActivePlaylist, 0);
+		});
 		rowsMenu.addSeparator();
 		rowsMenu.addToggleItem('Row mouse hover', grSet, 'playlistRowHover', () => { window.Repaint(); });
 		rowsMenu.addSeparator();
