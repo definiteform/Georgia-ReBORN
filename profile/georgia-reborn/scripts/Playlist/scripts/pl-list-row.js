@@ -247,19 +247,13 @@ class PlaylistRow extends BaseListItem {
 					this.count_text = '';
 				}
 				else {
-					this.count_text = $('%play_count%', this.metadb);
-					if (this.count_text !== '0') {
-						this.count_text = $('[$max(%play_count%, %lastfm_play_count%)]', this.metadb);
-						this.count_text = !Number(this.count_text) ? '' : (`${this.count_text} |`);
-					}
-					else if (grSet.lastFmScrobblesFallback) {
-						this.count_text = $('[$max(%lastfm_play_count%, %play_count%)]', this.metadb);
-						this.count_text = !Number(this.count_text) ? '' : (`${this.count_text} |`);
-					}
-					else {
-						// Don't want to show lastfm play count if track hasn't been played locally
-						this.count_text = '';
-					}
+					const playCount = $('%play_count%', this.metadb);
+					const localCount = Number(playCount) || 0;
+					// last.fm count from foo_enhanced_playcount or the theme's background fetch ( PlaylistLastFmSync )
+					const lastFmCount = Math.max(Number($('%lastfm_play_count%', this.metadb)) || 0, PlaylistLastFmSync.getCachedCount(this.metadb));
+					// Don't show the last.fm play count if the track hasn't been played locally, unless the fallback is enabled
+					const count = playCount !== '0' || grSet.lastFmScrobblesFallback ? Math.max(localCount, lastFmCount) : 0;
+					this.count_text = count ? `${count} |` : '';
 				}
 			}
 

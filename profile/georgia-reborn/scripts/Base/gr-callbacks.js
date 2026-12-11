@@ -170,6 +170,8 @@ function on_download_file_done(path, success, error_text) {
  * @param {string} content_type - The 'Content-Type' HTTP response header.
  */
 function on_http_request_done(task_id, success, response_text, status, content_type) {
+	if (PlaylistLastFmSync.on_http_request_done(task_id, success, response_text)) return; // Background last.fm play counts
+
 	if (grm.ui.displayLibrary) {
 		grm.debug.callLog('Library => on_http_request_done');
 		lib.call.on_http_request_done(task_id, success, response_text, status, content_type);

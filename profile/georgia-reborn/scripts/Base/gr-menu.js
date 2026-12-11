@@ -2253,9 +2253,18 @@ class TopMenuOptions {
 		rowsMenu.addToggleItem('Show album title in all rows', grSet, 'showAlbumPlaylistRows', () => { grm.ui.updatePlaylist(); });
 		rowsMenu.addToggleItem('Show vinyl style numbering if available', grSet, 'showVinylNums', () => { grm.ui.updatePlaylist(); });
 		rowsMenu.addToggleItem('Show last.fm scrobbles on no local plays', grSet, 'lastFmScrobblesFallback', () => { grm.ui.updatePlaylist(); });
-		rowsMenu.addToggleItem('Get last.fm scrobbles for displayed playlist', grSet, 'lastFmAutoPullScrobbles', () => {
+		rowsMenu.addToggleItem('Fetch last.fm play counts in background', grSet, 'lastFmAutoPullScrobbles', () => {
 			if (grSet.lastFmAutoPullScrobbles) PlaylistLastFmSync.schedule(plman.ActivePlaylist, 0);
+			grm.ui.updatePlaylist();
 		});
+		rowsMenu.addItem(`Last.fm username: ${grSet.lastFmUsername || 'not set'}`, false, () => {
+			try {
+				const value = utils.InputBox(window.ID, 'Your last.fm username.\nUsed to fetch your personal last.fm play counts for the playlist in the background.', 'Georgia-ReBORN', grSet.lastFmUsername || '', true);
+				grSet.lastFmUsername = String(value || '').trim();
+				PlaylistLastFmSync.clearCache();
+			} catch (e) {} // Cancelled
+		});
+		rowsMenu.addItem('Refresh last.fm play counts', false, () => { PlaylistLastFmSync.clearCache(); });
 		rowsMenu.addSeparator();
 		rowsMenu.addToggleItem('Row mouse hover', grSet, 'playlistRowHover', () => { window.Repaint(); });
 		rowsMenu.addSeparator();

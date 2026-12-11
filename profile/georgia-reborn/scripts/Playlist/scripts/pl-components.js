@@ -4110,104 +4110,300 @@ class PlaylistMetaManager {
 // * PLAYLIST LAST.FM SYNC * //
 ///////////////////////////////
 /**
- * Asks foo_enhanced_playcount to retrieve last.fm scrobbles for the tracks of the displayed playlist,
- * so %lastfm_play_count% is available when a playlist is opened, not only after a track was played.
+ * Fetches your personal last.fm play counts for the tracks of the displayed playlist silently in the background.
  *
- * foo_enhanced_playcount only pulls scrobbles automatically for the playing track. This uses its
- * "Get last.fm scrobbles" context command, which handles up to 50 tracks per call.
- * Tracks are requested at most once per foobar session, in small batches with a pause in between,
- * so last.fm is not hammered. When the component stores the data, on_metadb_changed refreshes the rows.
+ * Uses the last.fm API ( track.getInfo with your username => userplaycount ) instead of foo_enhanced_playcount's
+ * "Get last.fm scrobbles" command, because that command always opens a progress window.
+ * Nothing is shown to the user, progress and errors are only logged to the console.
+ *
+ * - Only tracks without a %lastfm_play_count% from foo_enhanced_playcount and without a fresh cache entry are fetched.
+ * - One request at a time with a short pause, last.fm allows about 5 requests per second.
+ * - Results are cached for a week in profile\cache\lastfm\lastfm-playcounts.json, keyed by artist and title.
+ * - The playlist row shows the highest of %play_count%, %lastfm_play_count% and the cached last.fm count.
  */
 class PlaylistLastFmSync {
-	/** @type {string[]} Possible context menu paths of the foo_enhanced_playcount command, the first one that works is remembered. */
-	static commands = [
-		'Playback Statistics/Get last.fm scrobbles',
-		'Enhanced Playback Statistics/Get last.fm scrobbles',
-		'Get last.fm scrobbles',
-		'Playback Statistics/Retrieve Last.fm Scrobbles',
-		'Retrieve Last.fm Scrobbles'
-	];
-	/** @type {string|null} The working command path, null when not found yet. */
-	static command = null;
-	/** @type {boolean} True when none of the commands exist ( component missing ), stops further attempts. */
-	static unavailable = false;
-	/** @type {Set<string>} Raw paths already requested in this foobar session. */
-	static requested = new Set();
-	/** @type {number} Tracks per context command call, foo_enhanced_playcount handles up to 50. */
-	static batchSize = 50;
-	/** @type {number} Pause between batches in ms. */
-	static batchDelay = 4000;
-	/** @type {number} Maximum tracks requested per foobar session. */
-	static sessionLimit = 3000;
+	/** @type {string} The cache file path. */
+	static cacheFile = `${fb.ProfilePath}cache\\lastfm\\lastfm-playcounts.json`;
+	/** @type {number} How long a cached count is used before it is fetched again, in ms ( 7 days ). */
+	static cacheTTL = 7 * 24 * 60 * 60 * 1000;
+	/** @type {number} The pause between two requests in ms. */
+	static requestDelay = 300;
+	/** @type {number} The pause after a last.fm rate limit error in ms. */
+	static rateLimitDelay = 60000;
+	/** @type {string} The title format for the artist used for the last.fm lookup. */
+	static artistTF = '[$if2(%artist%,%album artist%)]';
+	/** @type {string} The title format for the title used for the last.fm lookup. */
+	static titleTF = '[%title%]';
+
+	/** @type {{[key: string]: {c: number, t: number}}|null} The cache, loaded on first use. */
+	static cache = null;
+	/** @type {Array<{key: string, artist: string, title: string, paths: Set<string>}>} The queued lookups. */
+	static queue = [];
+	/** @type {Map<string, {key: string, artist: string, title: string, paths: Set<string>}>} The queued lookups by key. */
+	static queued = new Map();
+	/** @type {Map<number, object>} The running requests by http task id. */
+	static pending = new Map();
+	/** @type {number} The playlist index the queue belongs to. */
+	static playlistIndex = -1;
+	/** @type {{fetched: number, played: number, failed: number}} The statistics of the current run for the console log. */
+	static stats = { fetched: 0, played: 0, failed: 0 };
+	/** @type {boolean} True when the configured user does not exist on last.fm, stops further requests. */
+	static userInvalid = false;
+	/** @type {boolean} True when the missing username has already been logged. */
+	static usernameLogged = false;
 	/** @type {number} The schedule timer. */
 	static timer = 0;
-	/** @type {number} The batch timer. */
-	static batchTimer = 0;
+	/** @type {number} The request timer. */
+	static requestTimer = 0;
+	/** @type {number} The cache save timer. */
+	static saveTimer = 0;
+	/** @type {number} The playlist repaint timer. */
+	static repaintTimer = 0;
+
+	// * HELPERS * //
+	// #region HELPERS
+	/**
+	 * Gets the last.fm API key parameter, the same key the theme uses for the Biography and Library.
+	 * @returns {string} The `&api_key=...` parameter.
+	 */
+	static get apiKeyParam() {
+		const s = '=yek_ipa&L4|e9f21088bAd|64f9097b4Sf|349ad4e7f4T6|4387abab981e'.replace(Regex.UtilCleanStr, '');
+		return s.slice(0, 9).split('').reverse().join('') + s.slice(9);
+	}
 
 	/**
-	 * Schedules a last.fm scrobble check for a playlist. Repeated calls ( playlist edits, switching ) are debounced.
+	 * Gets the configured last.fm username.
+	 * @returns {string} The username or an empty string.
+	 */
+	static get username() {
+		return String(grSet.lastFmUsername || '').trim();
+	}
+
+	/**
+	 * Builds the cache key for an artist and title.
+	 * @param {string} artist - The artist.
+	 * @param {string} title - The title.
+	 * @returns {string} The cache key.
+	 */
+	static makeKey(artist, title) {
+		return `${artist.trim().toLowerCase()}|${title.trim().toLowerCase()}`;
+	}
+
+	/**
+	 * Loads the cache from disk once.
+	 */
+	static loadCache() {
+		if (this.cache) return;
+		try {
+			this.cache = JSON.parse(Open(this.cacheFile, 65001) || '{}') || {};
+		} catch (e) {
+			this.cache = {};
+		}
+	}
+
+	/**
+	 * Saves the cache to disk, debounced.
+	 * @param {number} [delay] - The delay in ms.
+	 */
+	static saveCache(delay = 5000) {
+		clearTimeout(this.saveTimer);
+		this.saveTimer = setTimeout(() => {
+			if (this.cache) Save(this.cacheFile, JSON.stringify(this.cache));
+		}, delay);
+	}
+
+	/**
+	 * Gets the cached last.fm play count of a track, used by the playlist rows.
+	 * @param {FbMetadbHandle} metadb - The metadb of the track.
+	 * @returns {number} The cached count or 0.
+	 */
+	static getCachedCount(metadb) {
+		if (!metadb || !grSet.lastFmAutoPullScrobbles) return 0;
+		this.loadCache();
+		const entry = this.cache[this.makeKey($(this.artistTF, metadb), $(this.titleTF, metadb))];
+		return entry ? entry.c : 0;
+	}
+	// #endregion
+
+	// * PUBLIC METHODS * //
+	// #region PUBLIC METHODS
+	/**
+	 * Schedules a background last.fm check for a playlist. Repeated calls ( playlist edits, switching ) are debounced.
 	 * @param {number} playlistIndex - The playlist index.
 	 * @param {number} [delay] - The delay in ms before checking.
 	 */
-	static schedule(playlistIndex, delay = 2000) {
-		if (!grSet.lastFmAutoPullScrobbles || this.unavailable || playlistIndex < 0) return;
+	static schedule(playlistIndex, delay = 1500) {
+		if (!grSet.lastFmAutoPullScrobbles || this.userInvalid || playlistIndex < 0) return;
 		clearTimeout(this.timer);
 		this.timer = setTimeout(() => this.run(playlistIndex), delay);
 	}
 
 	/**
-	 * Collects the tracks of a playlist without last.fm data and requests them batch by batch.
+	 * Queues all tracks of a playlist that have no last.fm play count yet and starts fetching.
 	 * @param {number} playlistIndex - The playlist index.
 	 */
 	static run(playlistIndex) {
-		if (!grSet.lastFmAutoPullScrobbles || this.unavailable || playlistIndex >= plman.PlaylistCount) return;
-		clearTimeout(this.batchTimer);
+		if (!grSet.lastFmAutoPullScrobbles || this.userInvalid || playlistIndex >= plman.PlaylistCount) return;
+
+		if (!this.username) {
+			if (!this.usernameLogged) {
+				console.log('Georgia-ReBORN: last.fm play counts => no last.fm username set, use Options > Playlist > Track row > Last.fm username');
+				this.usernameLogged = true;
+			}
+			return;
+		}
+
+		this.loadCache();
 
 		const items = plman.GetPlaylistItems(playlistIndex);
 		if (!items.Count) return;
 
-		const counts = fb.TitleFormat('[%lastfm_play_count%]').EvalWithMetadbs(items);
-		const pending = [];
+		const enhancedCounts = fb.TitleFormat('[%lastfm_play_count%]').EvalWithMetadbs(items);
+		const artists = fb.TitleFormat(this.artistTF).EvalWithMetadbs(items);
+		const titles = fb.TitleFormat(this.titleTF).EvalWithMetadbs(items);
+		const now = Date.now();
+
+		// A new playlist replaces the queue of the previous one
+		if (playlistIndex !== this.playlistIndex) {
+			this.queue = [];
+			this.queued.clear();
+			this.playlistIndex = playlistIndex;
+		}
+
+		const before = this.queue.length;
 		items.Convert().forEach((metadb, i) => {
-			const path = metadb.RawPath;
-			if (counts[i] !== '' || this.requested.has(path) || Regex.WebStreaming.test(path)) return;
-			pending.push(metadb);
+			if (enhancedCounts[i] !== '' || !artists[i] || !titles[i] || Regex.WebStreaming.test(metadb.RawPath)) return;
+
+			const key = this.makeKey(artists[i], titles[i]);
+			const entry = this.cache[key];
+			if (entry && now - entry.t < this.cacheTTL) return;
+
+			const job = this.queued.get(key);
+			if (job) {
+				job.paths.add(metadb.RawPath);
+				return;
+			}
+
+			const newJob = { key, artist: artists[i], title: titles[i], paths: new Set([metadb.RawPath]) };
+			this.queue.push(newJob);
+			this.queued.set(key, newJob);
 		});
-		if (!pending.length) return;
 
-		const next = () => {
-			// Stop when the user switched to another playlist, the new playlist gets its own run
-			if (!grSet.lastFmAutoPullScrobbles || this.unavailable || plman.ActivePlaylist !== playlistIndex) return;
-			if (!pending.length || this.requested.size >= this.sessionLimit) return;
+		const added = this.queue.length - before;
+		if (!added) return;
 
-			const batch = pending.splice(0, this.batchSize);
-			for (const metadb of batch) this.requested.add(metadb.RawPath);
-
-			if (!this.request(new FbMetadbHandleList(batch))) return;
-			if (pending.length) this.batchTimer = setTimeout(next, this.batchDelay);
-		};
-		next();
+		this.stats = { fetched: 0, played: 0, failed: 0 };
+		console.log(`Georgia-ReBORN: last.fm play counts => fetching ${added} tracks in the background for "${plman.GetPlaylistName(playlistIndex)}"`);
+		if (!this.pending.size) this.next();
 	}
 
 	/**
-	 * Runs the foo_enhanced_playcount "Get last.fm scrobbles" command for a list of tracks.
-	 * @param {FbMetadbHandleList} handles - Up to 50 tracks.
-	 * @returns {boolean} True if the command ran.
+	 * Sends the next queued request.
+	 * @param {number} [delay] - The delay in ms before sending.
 	 */
-	static request(handles) {
-		const candidates = this.command ? [this.command] : this.commands;
-		for (const cmd of candidates) {
-			try {
-				if (fb.RunContextCommandWithMetadb(cmd, handles, 8)) { // 8 = flag_view_full, also finds hidden context menu items
-					if (!this.command) console.log(`Georgia-ReBORN: last.fm play counts => using "${cmd}" from foo_enhanced_playcount`);
-					this.command = cmd;
-					return true;
+	static next(delay = 0) {
+		clearTimeout(this.requestTimer);
+		this.requestTimer = setTimeout(() => {
+			if (!grSet.lastFmAutoPullScrobbles || this.userInvalid || this.pending.size) return;
+
+			const job = this.queue.shift();
+			if (!job) {
+				const { fetched, played, failed } = this.stats;
+				if (fetched || failed) {
+					console.log(`Georgia-ReBORN: last.fm play counts => done, ${fetched} tracks fetched, ${played} with plays${failed ? `, ${failed} failed` : ''}`);
 				}
-			} catch (e) {} // Try next candidate
+				this.saveCache(0);
+				return;
+			}
+			this.queued.delete(job.key);
+
+			const url = 'https://ws.audioscrobbler.com/2.0/?method=track.getInfo'
+				+ `&artist=${encodeURIComponent(job.artist)}&track=${encodeURIComponent(job.title)}`
+				+ `&username=${encodeURIComponent(this.username)}&autocorrect=1&format=json${this.apiKeyParam}`;
+
+			try {
+				const taskId = utils.HTTPRequestAsync(0, url, JSON.stringify({ 'User-Agent': 'foobar2000' }));
+				this.pending.set(taskId, job);
+			} catch (e) {
+				this.stats.failed++;
+				this.next(this.requestDelay);
+			}
+		}, delay);
+	}
+
+	/**
+	 * Handles a finished http request. Called first from the global `on_http_request_done` callback.
+	 * @param {number} taskId - The http task id.
+	 * @param {boolean} success - Whether the request succeeded.
+	 * @param {string} responseText - The response text.
+	 * @returns {boolean} True if the request belonged to this class.
+	 */
+	static on_http_request_done(taskId, success, responseText) {
+		const job = this.pending.get(taskId);
+		if (!job) return false;
+		this.pending.delete(taskId);
+
+		let data = null;
+		try { data = success ? JSON.parse(responseText) : null; } catch (e) {}
+
+		if (data && data.error) {
+			if (data.error === 29) { // Rate limit exceeded, retry later
+				this.queue.unshift(job);
+				this.queued.set(job.key, job);
+				console.log('Georgia-ReBORN: last.fm play counts => last.fm rate limit reached, pausing for 60 seconds');
+				this.next(this.rateLimitDelay);
+				return true;
+			}
+			if (data.error === 6 && /user/i.test(data.message || '')) { // Invalid username
+				this.userInvalid = true;
+				console.log(`Georgia-ReBORN: last.fm play counts => last.fm user "${this.username}" not found, background fetching stopped`);
+				return true;
+			}
+			// Track not found and other track errors: cache as 0 so it is not requested again until the cache expires
+			this.store(job, 0);
+		}
+		else if (data && data.track) {
+			this.store(job, parseInt(data.track.userplaycount, 10) || 0);
+		}
+		else {
+			this.stats.failed++; // Network error, retried next time the playlist is shown
 		}
 
-		this.unavailable = true;
-		console.log('Georgia-ReBORN: last.fm play counts => foo_enhanced_playcount "Get last.fm scrobbles" command not found, automatic retrieval disabled for this session');
-		return false;
+		this.next(this.requestDelay);
+		return true;
 	}
+
+	/**
+	 * Stores a fetched count and refreshes the playlist rows of that track.
+	 * @param {{key: string, paths: Set<string>}} job - The finished lookup.
+	 * @param {number} count - The last.fm play count.
+	 */
+	static store(job, count) {
+		this.cache[job.key] = { c: count, t: Date.now() };
+		this.stats.fetched++;
+		if (count > 0) this.stats.played++;
+		this.saveCache();
+
+		if (count <= 0 || typeof pl === 'undefined' || !pl.playlist || !pl.playlist.cnt) return;
+
+		for (const row of pl.playlist.cnt.rows) {
+			if (row.metadb && job.paths.has(row.metadb.RawPath)) row.count_text = undefined;
+		}
+
+		clearTimeout(this.repaintTimer);
+		this.repaintTimer = setTimeout(() => pl.playlist.repaint(), 500);
+	}
+
+	/**
+	 * Clears the cache so all counts are fetched again.
+	 */
+	static clearCache() {
+		this.cache = {};
+		this.userInvalid = false;
+		this.usernameLogged = false;
+		this.saveCache(0);
+		console.log('Georgia-ReBORN: last.fm play counts => cache cleared');
+		this.schedule(plman.ActivePlaylist, 0);
+	}
+	// #endregion
 }
