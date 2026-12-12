@@ -4123,7 +4123,7 @@ class PlaylistMetaManager {
  */
 class PlaylistLastFmSync {
 	/** @type {string} The cache file path. */
-	static cacheFile = `${fb.ProfilePath}cache\\lastfm\\lastfm-playcounts.json`;
+	static cacheFile = `${fb.ProfilePath}cache\\lastfm\\lastfm-playcounts-v2.json`; // v2: v1 could contain zeros from refused requests
 	/** @type {number} How long a cached count is used before it is fetched again, in ms ( 7 days ). */
 	static cacheTTL = 7 * 24 * 60 * 60 * 1000;
 	/** @type {number} The pause between two requests in ms. */
@@ -4147,7 +4147,7 @@ class PlaylistLastFmSync {
 	static playlistIndex = -1;
 	/** @type {{fetched: number, played: number, failed: number}} The statistics of the current run for the console log. */
 	static stats = { fetched: 0, played: 0, failed: 0 };
-	/** @type {boolean} True when the configured user does not exist on last.fm, stops further requests. */
+	/** @type {boolean} True when last.fm refuses all requests ( unknown user, Pro required, invalid or suspended key ), stops further requests until the settings change. */
 	static userInvalid = false;
 	/** @type {boolean} True when the missing username has already been logged. */
 	static usernameLogged = false;
@@ -4167,6 +4167,8 @@ class PlaylistLastFmSync {
 	 * @returns {string} The `&api_key=...` parameter.
 	 */
 	static get apiKeyParam() {
+		const ownKey = String(grSet.lastFmApiKey || '').trim();
+		if (ownKey) return `&api_key=${encodeURIComponent(ownKey)}`;
 		const s = '=yek_ipa&L4|e9f21088bAd|64f9097b4Sf|349ad4e7f4T6|4387abab981e'.replace(Regex.UtilCleanStr, '');
 		return s.slice(0, 9).split('').reverse().join('') + s.slice(9);
 	}
@@ -4354,15 +4356,25 @@ class PlaylistLastFmSync {
 				this.next(this.rateLimitDelay);
 				return true;
 			}
-			if (data.error === 6 && /user/i.test(data.message || '')) { // Invalid username
+			if (data.error === 6 && /track/i.test(data.message || '') && !/user/i.test(data.message || '')) {
+				// Track not found on last.fm: cache as 0 so it is not requested again until the cache expires
+				this.store(job, 0);
+			}
+			else { // Account or key level errors ( 33 Pro required, 10 invalid key, 26 suspended key, 6 user not found, ... ): never cache, stop
+				this.queue = [];
+				this.queued.clear();
 				this.userInvalid = true;
-				console.log(`Georgia-ReBORN: last.fm play counts => last.fm user "${this.username}" not found, background fetching stopped`);
+				const reasons = {
+					33: 'last.fm requires the owner of the API key to have last.fm Pro since 1 December 2026. Set your own key from a Pro account in Options > Playlist > Track row > Last.fm API key',
+					10: 'the last.fm API key is invalid, check Options > Playlist > Track row > Last.fm API key',
+					26: 'the last.fm API key is suspended, check Options > Playlist > Track row > Last.fm API key',
+					6: `last.fm user "${this.username}" not found, check Options > Playlist > Track row > Last.fm username`
+				};
+				console.log(`Georgia-ReBORN: last.fm play counts => last.fm refused the request (error ${data.error}: ${data.message || 'unknown'}), background fetching stopped. ${reasons[data.error] || ''}`);
 				return true;
 			}
-			// Track not found and other track errors: cache as 0 so it is not requested again until the cache expires
-			this.store(job, 0);
 		}
-		else if (data && data.track) {
+		else if (data && data.track && data.track.userplaycount !== undefined) {
 			this.store(job, parseInt(data.track.userplaycount, 10) || 0);
 		}
 		else {

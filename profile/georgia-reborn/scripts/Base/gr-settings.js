@@ -564,6 +564,7 @@ grSet.addProperties({
 	lastFmScrobblesFallback:            ['Georgia-ReBORN - 10. Playlist: Show last.fm scrobbles on no local plays', true], // true: Show last.fm scrobbles if no local play count exist
 	lastFmAutoPullScrobbles:            ['Georgia-ReBORN - 10. Playlist: Get last.fm scrobbles for displayed playlist', true], // true: Fetch last.fm play counts for tracks in the displayed playlist silently in the background
 	lastFmUsername:                     ['Georgia-ReBORN - 10. Playlist: Last.fm username', ''], // '', the last.fm username used to fetch personal play counts
+	lastFmApiKey:                       ['Georgia-ReBORN - 10. Playlist: Last.fm API key', ''], // '', your own last.fm API key, since 2026-12-01 last.fm requires the key owner to have last.fm Pro
 	playlistRowHover:                   ['Georgia-ReBORN - 10. Playlist: Row mouse hover', true], // Enable playlist row mouse hover effect
 	playlistPlaybackTimeDisplay:        ['Georgia-ReBORN - 10. Playlist: Playback time display', 'default'], // Change playback time display from time elapsed to time remaining or percent in playlist on currently playing track
 	playlistSortOrderAuto:              ['Georgia-ReBORN - 10. Playlist: Sort order Auto', false], // Playlist auto sort order
@@ -1338,6 +1339,7 @@ class ThemeSettingsManager {
 		this._setSetting(grSet, 'lastFmScrobblesFallback', grCfg.themePlaylist, 'lastFmScrobblesFallback', true);
 		this._setSetting(grSet, 'lastFmAutoPullScrobbles', grCfg.themePlaylist, 'lastFmAutoPullScrobbles', true);
 		this._setSetting(grSet, 'lastFmUsername', grCfg.themePlaylist, 'lastFmUsername', '');
+		this._setSetting(grSet, 'lastFmApiKey', grCfg.themePlaylist, 'lastFmApiKey', '');
 		this._setSetting(grSet, 'playlistRowHover', grCfg.themePlaylist, 'playlistRowHover', true);
 		this._setSetting(grSet, 'playlistPlaybackTimeDisplay', grCfg.themePlaylist, 'playlistPlaybackTimeDisplay', 'default');
 		this._setSetting(grSet, 'playlistSortOrderAuto', grCfg.themePlaylist, 'playlistSortOrderAuto', false);

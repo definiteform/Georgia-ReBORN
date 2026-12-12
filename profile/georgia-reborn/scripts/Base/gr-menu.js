@@ -2264,6 +2264,13 @@ class TopMenuOptions {
 				PlaylistLastFmSync.clearCache();
 			} catch (e) {} // Cancelled
 		});
+		rowsMenu.addItem(`Last.fm API key: ${grSet.lastFmApiKey ? 'your own' : 'theme default'}`, false, () => {
+			try {
+				const value = utils.InputBox(window.ID, 'Your own last.fm API key ( create one at last.fm/api/account/create ).\nSince 1 December 2026 last.fm only answers play count requests if the owner of the key has last.fm Pro.\nLeave empty to use the theme\'s key.', 'Georgia-ReBORN', grSet.lastFmApiKey || '', true);
+				grSet.lastFmApiKey = String(value || '').trim();
+				PlaylistLastFmSync.clearCache();
+			} catch (e) {} // Cancelled
+		});
 		rowsMenu.addItem('Refresh last.fm play counts', false, () => { PlaylistLastFmSync.clearCache(); });
 		rowsMenu.addSeparator();
 		rowsMenu.addToggleItem('Row mouse hover', grSet, 'playlistRowHover', () => { window.Repaint(); });
