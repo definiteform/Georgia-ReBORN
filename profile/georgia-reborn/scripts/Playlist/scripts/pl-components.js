@@ -4124,6 +4124,10 @@ class PlaylistMetaManager {
 class PlaylistLastFmSync {
 	/** @type {string} The cache file path. */
 	static cacheFile = `${fb.ProfilePath}cache\\lastfm\\lastfm-playcounts-v2.json`; // v2: v1 could contain zeros from refused requests
+	/** @type {string} Imported last.fm counts ( e.g. from a last.fm library export ), read-only: the theme never writes or clears this file. Format: { "artist|title": count } with lowercase keys. */
+	static importFile = `${fb.ProfilePath}cache\\lastfm\\lastfm-import.json`;
+	/** @type {{[key: string]: number}|null} The imported counts, loaded on first use. */
+	static imported = null;
 	/** @type {number} How long a cached count is used before it is fetched again, in ms ( 7 days ). */
 	static cacheTTL = 7 * 24 * 60 * 60 * 1000;
 	/** @type {number} The pause between two requests in ms. */
@@ -4220,10 +4224,23 @@ class PlaylistLastFmSync {
 	 * @returns {number} The cached count or 0.
 	 */
 	static getCachedCount(metadb) {
-		if (!metadb || !grSet.lastFmAutoPullScrobbles) return 0;
+		if (!metadb) return 0;
+		const key = this.makeKey($(this.artistTF, metadb), $(this.titleTF, metadb));
+
+		if (!this.imported) { // Read-only imported counts, always used
+			try {
+				this.imported = IsFile(this.importFile) ? JSON.parse(Open(this.importFile, 65001) || '{}') || {} : {};
+			} catch (e) {
+				this.imported = {};
+				console.log('Georgia-ReBORN: last.fm play counts => could not read lastfm-import.json:', e);
+			}
+		}
+		const importedCount = Number(this.imported[key]) || 0;
+
+		if (!grSet.lastFmAutoPullScrobbles) return importedCount;
 		this.loadCache();
-		const entry = this.cache[this.makeKey($(this.artistTF, metadb), $(this.titleTF, metadb))];
-		return entry ? entry.c : 0;
+		const entry = this.cache[key];
+		return Math.max(entry ? entry.c : 0, importedCount);
 	}
 	// #endregion
 
