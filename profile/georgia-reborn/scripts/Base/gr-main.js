@@ -1735,7 +1735,9 @@ class MainUI {
 		PlaylistRescale(true);
 		this.initPlaylist();
 		this.initLibraryPanel();
-		lib.lib.initialise();
+		// The Library tree is built the first time the Library is shown ( LibCallbacks.on_paint ), not here.
+		// Building it for a large library takes seconds, and the Library is usually not the startup panel.
+		if (grSet.showPanelOnStartup === 'library') lib.lib.initialise();
 		this.initBiographyPanel();
 
 		// * Init state

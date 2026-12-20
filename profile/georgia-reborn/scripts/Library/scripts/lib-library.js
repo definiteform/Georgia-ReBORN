@@ -306,6 +306,7 @@ class LibLibrary {
 		lib.pop.cache.filter = {};
 		lib.pop.cache.search = {};
 		this.searchCache = {};
+		if (!this.initialised) return; // Not built yet, it uses the current filter when first shown
 		if (lib.panel.filter.mode[libSet.filterBy].type.match(Regex.TFLibNowPlaying)) {
 			this.getFilterQuery();
 			if (this.filterQuery != this.filterQueryID) {
@@ -1062,7 +1063,7 @@ class LibLibrary {
 	}
 
 	treeState(reset, state, handleList, handleType) {
-		if (!state) return;
+		if (!state || !this.initialised) return; // Not built yet, it is built from the current library when first shown
 		lib.panel.searchPaint();
 		lib.panel.treePaint();
 		libSet.process = false;

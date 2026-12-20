@@ -110,6 +110,7 @@ class LibCallbacks {
 		if (libSet.libSource == 2) return;
 		if (lib.lib.v2_init) {
 			lib.lib.v2_init = false;
+			if (!lib.lib.initialised) return; // Not built yet, it will be built from the full library when first shown
 			if (lib.ui.w < 1 || !window.IsVisible) return;
 			lib.lib.initialise(handleList);
 			return;
@@ -320,8 +321,15 @@ class LibCallbacks {
 	}
 
 	on_paint(gr) {
-		if (!lib.lib.initialised) {
-			lib.lib.initialise();
+		if (!lib.lib.initialised && !lib.lib.initPending) {
+			// First time the Library is shown: draw "Loading..." first, then build the tree right after this paint
+			lib.lib.initPending = true;
+			lib.pop.libItems = true;
+			setTimeout(() => {
+				lib.lib.initPending = false;
+				if (!lib.lib.initialised) lib.lib.initialise();
+				window.Repaint();
+			}, 0);
 		}
 		lib.ui.draw(gr);
 		lib.lib.checkTree();
