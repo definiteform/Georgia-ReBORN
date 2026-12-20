@@ -1262,6 +1262,10 @@ class LibPanel {
 				break;
 			default: {
 				const tfo = FbTitleFormat(this.sortBy);
+				// foobar2000 v2 fetches tags from its database on demand. OrderByFormat fetches them one track at a time,
+				// which took over 10 seconds for a 220,000 track library at startup. EvalWithMetadbs fetches them in one
+				// batch, so the sort afterwards runs on tags already in memory. The order is unchanged: OrderByFormat still sorts.
+				if (li.Count > 1000) tfo.EvalWithMetadbs(li);
 				li.OrderByFormat(tfo, 1);
 				break;
 			}
